@@ -1,4 +1,4 @@
-from typing import List, Tuple
+from typing import Dict, List, Set, Tuple
 
 from reviewer.config import ReviewerConfig
 from reviewer.models import Finding
@@ -21,6 +21,25 @@ def sort_findings(findings: List[Finding]) -> List[Finding]:
         findings,
         key=lambda f: (_SEVERITY_ORDER.get(f.severity, 99), -f.confidence),
     )
+
+
+def split_by_diff(
+    findings: List[Finding], commentable: Dict[str, Set[int]]
+) -> Tuple[List[Finding], List[Finding]]:
+    """Split into (inside_diff, outside_diff). GitHub rejects the whole review if any
+    inline comment points outside the diff."""
+    inside, outside = [], []
+    for f in findings:
+        (inside if f.line_number in commentable.get(f.filename, ()) else outside).append(f)
+    return inside, sort_findings(outside)
+
+
+def blocking_findings(findings: List[Finding], config: ReviewerConfig) -> List[Finding]:
+    """Findings serious and certain enough to fail the check."""
+    return [
+        f for f in findings
+        if f.severity in config.fail_on_severities and f.confidence >= config.fail_confidence
+    ]
 
 
 def synthesize(
@@ -47,10 +66,13 @@ def build_summary_body(
     low_conf: List[Finding],
     skipped_files: List[str],
     truncated_count: int,
+    outside_diff: List[Finding] | None = None,
 ) -> str:
     sections = ["## AI Code Review Summary\n"]
 
-    if not inline and not low_conf:
+    outside_diff = outside_diff or []
+
+    if not inline and not low_conf and not outside_diff:
         sections.append("No issues found.")
     else:
         by_severity: dict = {}
@@ -75,8 +97,19 @@ def build_summary_body(
 
     if skipped_files:
         sections.append(
-            f"\n> **Skipped files** (exceeded token budget or unreadable): "
+            f"\n> **Files not fully reviewed** (no added lines, too large or unreadable): "
             f"{', '.join(skipped_files)}"
+        )
+
+    if outside_diff:
+        items = "\n".join(
+            f"- **{f.title}** (`{f.filename}`, {f.severity}, "
+            f"confidence: {f.confidence:.2f}) — {f.explanation}"
+            for f in outside_diff
+        )
+        sections.append(
+            f"\n<details>\n<summary>Findings outside the changed lines ({len(outside_diff)}), "
+            f"likely less reliable</summary>\n\n{items}\n\n</details>"
         )
 
     if low_conf:

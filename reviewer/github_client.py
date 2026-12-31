@@ -1,7 +1,6 @@
 import fnmatch
 import os
-import re
-from typing import Dict, List
+from typing import List
 
 from github import Github
 from github.PullRequest import PullRequest
@@ -9,23 +8,6 @@ from github.Repository import Repository
 
 from reviewer.config import ReviewerConfig
 from reviewer.models import Finding
-
-
-def parse_added_lines(patch: str) -> Dict[int, str]:
-    """Return {line_number: content} for added lines only."""
-    added = {}
-    current_line = 0
-    for line in patch.split("\n"):
-        if line.startswith("@@"):
-            match = re.search(r"\+(\d+)", line)
-            if match:
-                current_line = int(match.group(1)) - 1
-        elif line.startswith("+") and not line.startswith("+++"):
-            current_line += 1
-            added[current_line] = line[1:]
-        elif not line.startswith("-"):
-            current_line += 1
-    return added
 
 
 _LANGUAGE_EXTENSIONS = {
@@ -72,6 +54,7 @@ def post_review(
         {
             "path": f.filename,
             "line": f.line_number,
+            "side": "RIGHT",
             "body": f"**[{f.agent.upper()} | {f.severity.upper()}] {f.title}**\n\n{f.explanation}\n\n> {f.suggestion}",
         }
         for f in inline_findings

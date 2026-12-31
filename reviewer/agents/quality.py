@@ -6,7 +6,7 @@ from typing import List
 from openai import AsyncOpenAI, RateLimitError, APITimeoutError
 
 from reviewer.config import ReviewerConfig
-from reviewer.models import Finding
+from reviewer.models import Finding, parse_findings
 
 _PROMPT_PATHS = {
     "python": Path(__file__).parent.parent / "prompts" / "quality.txt",
@@ -57,16 +57,4 @@ async def run_quality_agent(
             print(f"[quality] {filename}: ERROR — {e}")
             return []
 
-    return [
-        Finding(
-            filename=d.get("filename", filename),
-            line_number=int(d.get("line_number", 0)),
-            agent="quality",
-            severity=d.get("severity", "low"),
-            title=d.get("title", ""),
-            explanation=d.get("explanation", ""),
-            suggestion=d.get("suggestion", ""),
-        )
-        for d in findings_data
-        if isinstance(d, dict)
-    ]
+    return parse_findings(findings_data, filename, "quality")

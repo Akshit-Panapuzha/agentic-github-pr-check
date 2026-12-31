@@ -35,6 +35,7 @@ async def _score_batch(client: AsyncOpenAI, findings: List[Finding]) -> list:
             "severity": f.severity,
             "title": f.title,
             "explanation": f.explanation,
+            "code": f.code,
         }
         for f in findings
     ]

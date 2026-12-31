@@ -6,8 +6,14 @@ from typing import List
 from openai import AsyncOpenAI, RateLimitError, APITimeoutError
 
 from reviewer.config import ReviewerConfig
-from reviewer.models import Finding
-from reviewer.osv_client import check_package_vulnerabilities, parse_pyproject_deps, parse_requirements
+from reviewer.diff import parse_added_lines
+from reviewer.models import Finding, parse_findings
+from reviewer.osv_client import (
+    check_package_vulnerabilities,
+    parse_csproj_deps,
+    parse_pyproject_deps,
+    parse_requirements,
+)
 
 _PROMPT_PATHS = {
     "python": Path(__file__).parent.parent / "prompts" / "security.txt",
@@ -20,31 +26,36 @@ def _load_prompt(language: str) -> str:
     return path.read_text()
 
 
-async def _check_dependencies(filename: str, content: str, language: str = "python") -> List[Finding]:
+async def _check_dependencies(filename: str, patch: str, language: str = "python") -> List[Finding]:
+    """Look up the packages this patch adds or updates. Removed versions are ignored."""
     findings = []
     ecosystem = "NuGet" if language == "csharp" else "PyPI"
 
     if filename == "requirements.txt":
-        packages = parse_requirements(content)
+        parse = parse_requirements
     elif filename == "pyproject.toml":
-        packages = parse_pyproject_deps(content)
+        parse = parse_pyproject_deps
     elif filename.endswith(".csproj"):
-        from reviewer.osv_client import parse_csproj_deps
-        packages = parse_csproj_deps(content)
+        parse = parse_csproj_deps
     else:
         return []
 
-    tasks = [check_package_vulnerabilities(name, version, ecosystem) for name, version in packages]
+    packages = [
+        (line_number, name, version)
+        for line_number, text in parse_added_lines(patch).items()
+        for name, version in parse(text)
+    ]
+    tasks = [check_package_vulnerabilities(name, version, ecosystem) for _, name, version in packages]
     results = await asyncio.gather(*tasks, return_exceptions=True)
 
-    for (name, version), vulns in zip(packages, results):
+    for (line_number, name, version), vulns in zip(packages, results):
         if isinstance(vulns, Exception) or not vulns:
             continue
         for vuln in vulns:
             findings.append(
                 Finding(
                     filename=filename,
-                    line_number=1,
+                    line_number=line_number,
                     agent="security",
                     severity="high",
                     title=f"Vulnerable dependency: {name}=={version}",
@@ -93,19 +104,7 @@ async def run_security_agent(
             print(f"[security] {filename}: ERROR — {e}")
             break
 
-    llm_findings = [
-        Finding(
-            filename=d.get("filename", filename),
-            line_number=int(d.get("line_number", 0)),
-            agent="security",
-            severity=d.get("severity", "low"),
-            title=d.get("title", ""),
-            explanation=d.get("explanation", ""),
-            suggestion=d.get("suggestion", ""),
-        )
-        for d in findings_data
-        if isinstance(d, dict)
-    ]
+    llm_findings = parse_findings(findings_data, filename, "security")
 
     dep_files = {"requirements.txt", "pyproject.toml"} | {f for f in [filename] if f.endswith(".csproj")}
     dep_findings = []
