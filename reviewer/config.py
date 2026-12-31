@@ -23,6 +23,8 @@ class ReviewerConfig:
     rerun_threshold: float = 0.50
     max_reruns: int = 1
     max_comments_per_pr: int = 10
+    fail_confidence: float = 0.90
+    fail_on_severities: List[str] = field(default_factory=lambda: ["critical"])
     severity_filter: List[str] = field(default_factory=lambda: ["critical", "high", "medium"])
     context_window_lines: int = 20
     token_budget_per_file: int = 5000
@@ -52,6 +54,8 @@ def load_config(path: str = ".reviewer.yaml") -> ReviewerConfig:
         rerun_threshold=raw.get("rerun_threshold", 0.50),
         max_reruns=raw.get("max_reruns", 1),
         max_comments_per_pr=raw.get("max_comments_per_pr", 10),
+        fail_confidence=raw.get("fail_confidence", 0.90),
+        fail_on_severities=raw.get("fail_on_severities", ["critical"]),
         severity_filter=raw.get("severity_filter", ["critical", "high", "medium"]),
         context_window_lines=raw.get("context_window_lines", 20),
         token_budget_per_file=raw.get("token_budget_per_file", 5000),

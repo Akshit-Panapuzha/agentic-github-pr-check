@@ -42,17 +42,33 @@ async def test_run_security_agent_returns_empty_on_no_findings():
     assert findings == []
 
 
-async def test_run_security_agent_checks_deps_for_requirements_file():
+async def test_run_security_agent_checks_added_deps_on_their_own_line():
     client = make_mock_client([])
-    config = ReviewerConfig()
-
+    patch_text = "@@ -3,2 +3,2 @@\n flask==3.0.0\n-requests==2.0.0\n+requests==2.31.0"
     vuln = [{"id": "GHSA-1234", "summary": "Test vulnerability"}]
-    with patch("reviewer.agents.security.check_package_vulnerabilities", return_value=vuln), \
-         patch("reviewer.agents.security.parse_requirements", return_value=[("requests", "2.0.0")]):
+    with patch("reviewer.agents.security.check_package_vulnerabilities", return_value=vuln) as check:
         findings = await run_security_agent(
-            client, "requirements.txt", "requests==2.0.0", "requests==2.0.0", config
+            client, "requirements.txt", "code", patch_text, ReviewerConfig()
         )
-    assert any(f.title == "Vulnerable dependency: requests==2.0.0" for f in findings)
+    assert [(f.title, f.line_number) for f in findings] == [("Vulnerable dependency: requests==2.31.0", 4)]
+    assert check.call_count == 1
+
+
+async def test_run_security_agent_ignores_removed_csproj_dependency():
+    client = make_mock_client([])
+    patch_text = (
+        '@@ -5,1 +5,1 @@\n-    <PackageReference Include="Some.Lib" Version="1.0.0" />'
+        '\n+    <PackageReference Include="Some.Lib" Version="2.0.0" />'
+    )
+
+    async def check(name, version, ecosystem):
+        return [{"id": "GHSA-1", "summary": "old bug"}] if version == "1.0.0" else []
+
+    with patch("reviewer.agents.security.check_package_vulnerabilities", side_effect=check):
+        findings = await run_security_agent(
+            client, "src/App.csproj", "code", patch_text, ReviewerConfig(), "csharp"
+        )
+    assert findings == []
 
 
 async def test_run_security_agent_uses_gpt4o_in_production_mode():

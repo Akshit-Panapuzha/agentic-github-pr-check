@@ -1,5 +1,6 @@
 import pytest
-from reviewer.github_client import parse_added_lines, should_skip_file
+from reviewer.diff import parse_added_lines
+from reviewer.github_client import should_skip_file
 from reviewer.config import ReviewerConfig
 
 

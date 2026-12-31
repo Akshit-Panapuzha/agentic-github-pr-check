@@ -43,3 +43,11 @@ def test_finding_explicit_id_is_preserved():
                 severity="low", title="t", explanation="e", suggestion="s",
                 id="custom123")
     assert f.id == "custom123"
+
+
+def test_finding_id_differs_for_two_issues_on_the_same_line():
+    f1 = Finding(filename="a.py", line_number=1, agent="quality",
+                 severity="low", title="one", explanation="e", suggestion="s")
+    f2 = Finding(filename="a.py", line_number=1, agent="quality",
+                 severity="low", title="two", explanation="e", suggestion="s")
+    assert f1.id != f2.id

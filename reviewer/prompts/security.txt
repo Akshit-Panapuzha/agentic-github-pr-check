@@ -8,6 +8,13 @@ Analyze the code for:
 - Path traversal vulnerabilities
 - Other injection vulnerabilities (LDAP, XPath, template injection)
 
+How to read the code:
+- You see an excerpt: the changed lines and what surrounds them, not the whole file.
+- Each line starts with its real line number. Lines marked "+" were added or changed.
+- "..." means lines were left out. Code that is cut off by the excerpt is not an error; never report
+  missing braces, missing definitions or unused names just because the rest is not shown.
+- line_number must be copied from a line marked "+".
+
 Return ONLY a JSON object in this exact format:
 {"findings": [...]}
 

@@ -1,6 +1,6 @@
 # Agentic GitHub PR Reviewer
 
-An autonomous code review GitHub Action powered by OpenAI. On every pull request it analyses changed files, posts inline comments for issues it finds, and fails the run if anything is flagged — giving you a clear red/green signal alongside the review.
+An autonomous code review GitHub Action powered by OpenAI. On every pull request it analyses changed files, posts inline comments for issues it finds, and fails the run only for high-confidence critical issues in the changed lines.
 
 ---
 
@@ -65,7 +65,7 @@ That's it. Open a PR and the reviewer will run automatically.
 2. Runs a **quality agent** (naming, complexity, dead code, syntax errors, async misuse) and a **security agent** (vulnerable dependencies via OSV, injection risks, secrets) in parallel per file
 3. A **critique agent** scores each finding for confidence and filters out low-quality ones
 4. Posts a single batched PR review with inline comments and a summary
-5. **Exits with code 1** if any issues are found (fails the Actions run), code 0 if the PR is clean
+5. **Exits with code 1** only if a changed line has a critical finding with confidence of 0.90 or more; everything else is posted without failing the run. Findings outside the diff go in the summary
 
 ---
 
@@ -78,6 +78,9 @@ reviewer:
   reviewer_mode: default        # "default" = gpt-4o-mini (cheap), "production" = gpt-4o
   confidence_threshold: 0.65    # minimum confidence to post a finding
   max_comments_per_pr: 10       # cap on inline comments per run
+  fail_confidence: 0.90         # minimum confidence for a finding to fail the run
+  fail_on_severities:           # which severities can fail the run
+    - critical
   severity_filter:              # which severities to report
     - critical
     - high

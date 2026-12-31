@@ -1,6 +1,6 @@
 import asyncio
 import os
-from typing import List, Tuple
+from typing import Dict, List, Set, Tuple
 
 from github import Github
 from openai import AsyncOpenAI
@@ -9,7 +9,7 @@ from reviewer.agents.critique import run_critique_agent
 from reviewer.agents.quality import run_quality_agent
 from reviewer.agents.security import run_security_agent
 from reviewer.config import ReviewerConfig
-from reviewer.embeddings import chunk_file_content, rank_chunks_by_relevance
+from reviewer.diff import build_numbered_context, commentable_lines
 from reviewer.github_client import detect_language, should_skip_file
 from reviewer.models import Finding
 
@@ -26,31 +26,6 @@ def compute_complexity(source: str) -> str:
         return "Cyclomatic complexity: could not compute"
 
 
-async def build_file_context(
-    client: AsyncOpenAI,
-    filename: str,
-    patch: str,
-    file_content: str,
-    config: ReviewerConfig,
-) -> str | None:
-    added_lines_text = "\n".join(
-        line[1:] for line in patch.split("\n")
-        if line.startswith("+") and not line.startswith("+++")
-    )
-    if not added_lines_text.strip():
-        return None
-
-    estimated_tokens = len(file_content) // 4
-    if estimated_tokens <= config.token_budget_per_file:
-        return file_content
-
-    chunks = chunk_file_content(file_content)
-    relevant = await rank_chunks_by_relevance(
-        client, added_lines_text, chunks, token_budget=config.token_budget_per_file
-    )
-    return "\n".join(relevant) if relevant else None
-
-
 async def _analyze_file(
     client: AsyncOpenAI,
     filename: str,
@@ -59,11 +34,16 @@ async def _analyze_file(
     config: ReviewerConfig,
     skipped: list,
     language: str = "python",
+    focus: Set[int] | None = None,
 ) -> List[Finding]:
-    context = await build_file_context(client, filename, patch, file_content, config)
+    context, truncated = build_numbered_context(
+        file_content, patch, config.context_window_lines, config.token_budget_per_file, focus
+    )
     if context is None:
         skipped.append(filename)
         return []
+    if truncated:
+        skipped.append(f"{filename} (partly reviewed)")
 
     complexity_summary = compute_complexity(file_content) if language == "python" else "Complexity scoring: N/A (non-Python file)"
 
@@ -76,6 +56,8 @@ async def _analyze_file(
     for result in results:
         if not isinstance(result, Exception):
             findings.extend(result)
+    for f in findings:
+        f.code, _ = build_numbered_context(file_content, patch, 5, 500, {f.line_number})
     return findings
 
 
@@ -85,7 +67,8 @@ async def run_pipeline(
     base_sha: str,
     head_sha: str,
     config: ReviewerConfig,
-) -> Tuple[List[Finding], List[str]]:
+) -> Tuple[List[Finding], List[str], Dict[str, Set[int]]]:
+    """Return (findings, skipped_files, {filename: lines that accept an inline comment})."""
     g = Github(os.environ["GITHUB_TOKEN"])
     client = AsyncOpenAI(api_key=os.environ["OPENAI_API_KEY"])
 
@@ -96,6 +79,7 @@ async def run_pipeline(
     file_tasks = []
 
     pr_files = list(pr.get_files())
+    commentable = {f.filename: commentable_lines(f.patch or "") for f in pr_files}
 
     for f in pr_files:
         if should_skip_file(f.filename, config):
@@ -143,19 +127,16 @@ async def run_pipeline(
 
         rerun_tasks = []
         for pf in pr_files:
-            if pf.filename not in flagged_by_file:
+            focus = set(flagged_by_file.get(pf.filename, [])) & commentable[pf.filename]
+            if not focus:
                 continue
             try:
                 file_content = repo.get_contents(pf.filename, ref=head_sha).decoded_content.decode("utf-8")
-                lines = file_content.split("\n")
-                focused_lines = []
-                for ln in flagged_by_file[pf.filename]:
-                    start = max(0, ln - 3)
-                    end = min(len(lines), ln + 3)
-                    focused_lines.extend(lines[start:end])
-                focused_context = "\n".join(focused_lines)
+                language = detect_language(pf.filename, config) or "python"
                 rerun_tasks.append(
-                    _analyze_file(client, pf.filename, pf.patch or "", focused_context, config, [])
+                    _analyze_file(
+                        client, pf.filename, pf.patch or "", file_content, config, [], language, focus
+                    )
                 )
             except Exception:
                 continue
@@ -175,4 +156,4 @@ async def run_pipeline(
                     existing[key] = rf
             all_findings = list(existing.values())
 
-    return all_findings, skipped_files
+    return all_findings, skipped_files, commentable

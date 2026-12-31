@@ -12,6 +12,13 @@ Analyze the code for:
 
 When a line has multiple issues (e.g. both a syntax error AND is unused), report each as a separate finding. Always prioritize and report syntax errors first — they are critical since they prevent compilation.
 
+How to read the code:
+- You see an excerpt: the changed lines and what surrounds them, not the whole file.
+- Each line starts with its real line number. Lines marked "+" were added or changed.
+- "..." means lines were left out. Code that is cut off by the excerpt is not an error; never report
+  missing braces, missing definitions or unused names just because the rest is not shown.
+- line_number must be copied from a line marked "+".
+
 Return ONLY a JSON object in this exact format:
 {"findings": [...]}
 
